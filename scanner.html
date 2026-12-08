@@ -1,0 +1,470 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07552f">
+  <title>AFA STOCK - Escáner</title>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #edf5ef;
+      color: #07552f;
+    }
+
+    header {
+      background: linear-gradient(135deg, #064529, #098447);
+      color: white;
+      padding: 25px 15px;
+      text-align: center;
+      border-radius: 0 0 25px 25px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 32px;
+    }
+
+    header p {
+      margin: 8px 0 0;
+    }
+
+    main {
+      max-width: 550px;
+      margin: 20px auto;
+      padding: 15px;
+    }
+
+    .tarjeta {
+      background: white;
+      border-radius: 20px;
+      padding: 18px;
+      box-shadow: 0 5px 20px #00000012;
+    }
+
+    h2 {
+      text-align: center;
+      margin-top: 0;
+    }
+
+    #reader {
+      width: 100%;
+      overflow: hidden;
+      border-radius: 15px;
+      background: #e5eee8;
+      min-height: 80px;
+    }
+
+    button {
+      width: 100%;
+      border: 0;
+      border-radius: 12px;
+      padding: 17px;
+      margin-top: 12px;
+      font-size: 17px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+    }
+
+    .verde {
+      background: #08783e;
+      color: white;
+    }
+
+    .azul {
+      background: #1565c0;
+      color: white;
+    }
+
+    .gris {
+      background: #e5e9e6;
+      color: #263b30;
+    }
+
+    input {
+      width: 100%;
+      padding: 15px;
+      border: 2px solid #d1dfd5;
+      border-radius: 12px;
+      font-size: 20px;
+      text-align: center;
+      margin-top: 10px;
+    }
+
+    #estado {
+      text-align: center;
+      padding: 15px 5px;
+      font-weight: bold;
+      overflow-wrap: anywhere;
+    }
+
+    #resultado {
+      display: none;
+      background: #e2f5e8;
+      border: 2px solid #168443;
+      border-radius: 14px;
+      padding: 18px;
+      margin-top: 15px;
+      text-align: center;
+    }
+
+    #codigoLeido {
+      font-size: 25px;
+      font-weight: bold;
+      color: #1565c0;
+      overflow-wrap: anywhere;
+      margin: 12px 0;
+    }
+
+    .separador {
+      border: 0;
+      border-top: 1px solid #dce5de;
+      margin: 25px 0;
+    }
+
+    footer {
+      text-align: center;
+      color: #688273;
+      padding: 20px;
+      font-size: 13px;
+    }
+  </style>
+</head>
+
+<body>
+
+<header>
+  <h1>AFA STOCK</h1>
+  <p>CENTRO PUJATO</p>
+  <p>Escáner de códigos de barras</p>
+</header>
+
+<main>
+
+  <div class="tarjeta">
+
+    <h2>Escanear producto</h2>
+
+    <div id="reader"></div>
+
+    <div id="estado">
+      Presioná el botón para activar la cámara.
+    </div>
+
+    <button
+      id="btnIniciar"
+      class="verde"
+      onclick="iniciarCamara()">
+      📷 ABRIR CÁMARA
+    </button>
+
+    <button
+      id="btnDetener"
+      class="gris"
+      onclick="detenerCamara()"
+      disabled>
+      DETENER CÁMARA
+    </button>
+
+    <div id="resultado">
+
+      <strong>✓ CÓDIGO DETECTADO</strong>
+
+      <div id="codigoLeido"></div>
+
+      <button
+        class="azul"
+        onclick="copiarCodigo()">
+        COPIAR CÓDIGO
+      </button>
+
+      <button
+        class="verde"
+        onclick="iniciarCamara()">
+        ESCANEAR OTRO PRODUCTO
+      </button>
+
+    </div>
+
+    <hr class="separador">
+
+    <h2>Ingreso manual</h2>
+
+    <input
+      id="codigoManual"
+      type="text"
+      inputmode="numeric"
+      autocomplete="off"
+      placeholder="Código de barras">
+
+    <button
+      class="azul"
+      onclick="ingresarManual()">
+      CONFIRMAR CÓDIGO
+    </button>
+
+  </div>
+
+</main>
+
+<footer>
+  AFA STOCK 3.0 · Control de inventario
+</footer>
+
+<script>
+
+  let escaner = null;
+  let activo = false;
+  let ocupado = false;
+  let detectado = false;
+  let ultimoCodigo = "";
+
+  function mensaje(texto, error = false) {
+
+    const estado = document.getElementById("estado");
+
+    estado.textContent = texto;
+    estado.style.color = error ? "#c62828" : "#07552f";
+
+  }
+
+  function actualizarBotones() {
+
+    document.getElementById("btnIniciar").disabled =
+      activo || ocupado;
+
+    document.getElementById("btnDetener").disabled =
+      !activo || ocupado;
+
+  }
+
+  async function iniciarCamara() {
+
+    if (activo || ocupado) return;
+
+    if (!window.isSecureContext) {
+
+      mensaje("La cámara necesita una conexión HTTPS.", true);
+      return;
+
+    }
+
+    if (typeof Html5Qrcode === "undefined") {
+
+      mensaje("No se pudo cargar el lector de códigos.", true);
+      return;
+
+    }
+
+    ocupado = true;
+    detectado = false;
+
+    actualizarBotones();
+
+    document.getElementById("resultado").style.display = "none";
+
+    mensaje("Solicitando acceso a la cámara...");
+
+    try {
+
+      if (!escaner) {
+
+        escaner = new Html5Qrcode("reader", {
+
+          formatsToSupport: [
+
+            Html5QrcodeSupportedFormats.EAN_13,
+            Html5QrcodeSupportedFormats.EAN_8,
+            Html5QrcodeSupportedFormats.UPC_A,
+            Html5QrcodeSupportedFormats.UPC_E,
+            Html5QrcodeSupportedFormats.CODE_128,
+            Html5QrcodeSupportedFormats.CODE_39,
+            Html5QrcodeSupportedFormats.ITF
+
+          ]
+
+        });
+
+      }
+
+      await escaner.start(
+
+        { facingMode: "environment" },
+
+        {
+          fps: 12,
+
+          qrbox: function(ancho, alto) {
+
+            return {
+              width: Math.floor(ancho * 0.85),
+              height: Math.floor(alto * 0.45)
+            };
+
+          }
+        },
+
+        codigoDetectado,
+
+        function() {}
+
+      );
+
+      activo = true;
+
+      mensaje("Apuntá al código de barras del producto.");
+
+    } catch (error) {
+
+      activo = false;
+
+      mensaje(
+        "No se pudo abrir la cámara: " +
+        (error.message || String(error)),
+        true
+      );
+
+    } finally {
+
+      ocupado = false;
+
+      actualizarBotones();
+
+      if (detectado && activo) {
+        await detenerCamara(false);
+      }
+
+    }
+
+  }
+
+  async function detenerCamara(mostrarMensaje = true) {
+
+    if (!escaner || !activo || ocupado) return;
+
+    ocupado = true;
+    actualizarBotones();
+
+    try {
+
+      await escaner.stop();
+
+      activo = false;
+
+      escaner.clear();
+
+      if (mostrarMensaje) {
+        mensaje("Cámara detenida.");
+      }
+
+    } catch (error) {
+
+      mensaje("Error al detener la cámara.", true);
+
+    } finally {
+
+      ocupado = false;
+      actualizarBotones();
+
+    }
+
+  }
+
+  async function codigoDetectado(codigo) {
+
+    if (detectado) return;
+
+    detectado = true;
+
+    mostrarCodigo(codigo);
+
+    if (navigator.vibrate) {
+      navigator.vibrate(150);
+    }
+
+    if (activo && !ocupado) {
+      await detenerCamara(false);
+    }
+
+  }
+
+  function mostrarCodigo(codigo) {
+
+    ultimoCodigo = String(codigo).trim();
+
+    document.getElementById("codigoLeido").textContent =
+      ultimoCodigo;
+
+    document.getElementById("codigoManual").value =
+      ultimoCodigo;
+
+    document.getElementById("resultado").style.display =
+      "block";
+
+    mensaje("Código leído correctamente.");
+
+  }
+
+  async function ingresarManual() {
+
+    const codigo = document
+      .getElementById("codigoManual")
+      .value.trim();
+
+    if (!codigo) {
+
+      mensaje("Ingresá un código de barras.", true);
+      return;
+
+    }
+
+    detectado = true;
+
+    mostrarCodigo(codigo);
+
+    if (activo) {
+      await detenerCamara(false);
+    }
+
+  }
+
+  async function copiarCodigo() {
+
+    if (!ultimoCodigo) return;
+
+    try {
+
+      await navigator.clipboard.writeText(ultimoCodigo);
+
+      mensaje("Código copiado correctamente.");
+
+    } catch (error) {
+
+      const campo = document.getElementById("codigoManual");
+
+      campo.focus();
+      campo.select();
+
+      mensaje("Seleccioná y copiá el código manualmente.");
+
+    }
+
+  }
+
+</script>
+
+</body>
+</html>
