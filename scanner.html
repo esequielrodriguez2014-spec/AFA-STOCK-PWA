@@ -3,23 +3,277 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AFA STOCK - Escaner</title>
-<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<meta name="theme-color" content="#071d19">
+<title>AFA STOCK - Escáner automático</title>
+<script defer src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#edf5ef;color:#07552f;font-family:Arial,sans-serif}header{background:#07552f;color:white;text-align:center;padding:24px;border-radius:0 0 24px 24px}h1{margin:0}main{max-width:550px;margin:20px auto;padding:18px;background:white;border-radius:20px}button,input{width:100%;padding:16px;margin:8px 0;border-radius:12px;font-size:17px}button{background:#08783e;color:white;border:0;font-weight:bold}button:disabled{opacity:.5}input{border:1px solid #b5c9bb}#estado,#resultado{text-align:center;overflow-wrap:anywhere}#resultado{color:#1565c0;font-size:24px;font-weight:bold}#reader{width:100%}
+:root{color-scheme:dark;--fondo:#071d19;--panel:#12352b;--borde:#285044;--verde:#99ff00;--texto:#f2faf5;--gris:#a6c0b4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fondo);color:var(--texto);font:16px Arial,sans-serif}
+header{text-align:center;padding:19px 12px 15px;border-bottom:1px solid var(--borde)}
+h1{font-size:27px;margin:0;color:var(--verde);letter-spacing:1px}
+header p{margin:6px 0 0;color:var(--gris);font-size:13px}
+main{max-width:600px;margin:0 auto;padding:14px}
+#reader{width:100%;border-radius:14px;overflow:hidden;background:#08120e}
+#reader video{width:100%!important;max-width:100%;display:block}
+#estado{text-align:center;margin:16px 4px;line-height:1.4;overflow-wrap:anywhere}
+#estado.error{color:#ff9a9a}
+#resultado{font-size:26px;font-weight:bold;color:#66c7ff;text-align:center;overflow-wrap:anywhere}
+button,input{font:inherit;width:100%;padding:14px;border-radius:12px;margin:5px 0;min-height:46px}
+button{border:0;background:var(--verde);color:#09271e;font-weight:bold;cursor:pointer;touch-action:manipulation}
+button.secundario{background:#204b3b;color:white}
+button:disabled{opacity:.5;cursor:default}
+input{background:#09271e;color:white;border:1px solid var(--borde);text-align:center}
+#opcionesManual{background:var(--panel);padding:12px;border:1px solid var(--borde);border-radius:14px;margin-top:8px}
+[hidden]{display:none!important}
 </style>
-</head><body>
-<header><h1>AFA STOCK</h1><p>CENTRO PUJATO - Escáner</p></header>
-<main><div id="reader"></div><p id="estado">Presioná ABRIR CÁMARA.</p><button id="inicio" onclick="iniciar()">ABRIR CÁMARA</button><button onclick="detener()">DETENER CÁMARA</button><p id="resultado"></p><button onclick="enviar()">ENVIAR A AFA STOCK</button><button onclick="copiar()">COPIAR CÓDIGO</button><input id="manual" inputmode="numeric" placeholder="Código manual"><button onclick="recibir(document.getElementById('manual').value)">CONFIRMAR CÓDIGO MANUAL</button></main>
+</head>
+<body>
+<header><h1>AFA STOCK</h1><p>CENTRO PUJATO · ESCÁNER</p></header>
+<main>
+  <div id="reader"></div>
+  <p id="estado" role="status" aria-live="polite">Abriendo cámara trasera…</p>
+
+  <button type="button" id="reintentar" hidden>ABRIR CÁMARA</button>
+  <button type="button" id="cancelar" class="secundario">CANCELAR / VOLVER</button>
+
+  <div id="resultadoPanel" hidden>
+    <p id="resultado"></p>
+    <button type="button" id="reenviar" hidden>VOLVER A ENVIAR A AFA STOCK</button>
+    <button type="button" id="copiar" class="secundario" hidden>COPIAR CÓDIGO</button>
+  </div>
+
+  <button type="button" id="manualToggle" class="secundario">INGRESAR CÓDIGO MANUAL</button>
+  <form id="opcionesManual" hidden>
+    <label for="manual">Código de barras</label>
+    <input type="text" id="manual" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="Escribí o pegá el código">
+    <button type="submit">CONFIRMAR CÓDIGO</button>
+  </form>
+</main>
 <script>
-const el=id=>document.getElementById(id);
-const nonce=new URLSearchParams(location.hash.slice(1)).get('n');
-let lector=null,activo=false,ocupado=false,codigo='',detectado=false;
-function estado(t){el('estado').textContent=t;}
-async function iniciar(){if(activo||ocupado)return;ocupado=true;el('inicio').disabled=true;detectado=false;codigo='';el('resultado').textContent='';try{if(!lector)lector=new Html5Qrcode('reader',{formatsToSupport:[Html5QrcodeSupportedFormats.EAN_13,Html5QrcodeSupportedFormats.EAN_8,Html5QrcodeSupportedFormats.UPC_A,Html5QrcodeSupportedFormats.UPC_E,Html5QrcodeSupportedFormats.CODE_128,Html5QrcodeSupportedFormats.ITF]});await lector.start({facingMode:'environment'},{fps:12,qrbox:(w,h)=>({width:Math.floor(w*.85),height:Math.floor(h*.45)})},v=>{if(!detectado)recibir(v);},()=>{});activo=true;if(!detectado)estado('Apuntá al código de barras.');}catch(e){estado('No se pudo abrir la cámara: '+String(e));}finally{ocupado=false;el('inicio').disabled=activo;if(detectado)await detener();}}
-async function detener(){if(!activo||ocupado)return;ocupado=true;try{await lector.stop();activo=false;lector.clear();}catch(e){estado(String(e));}finally{ocupado=false;el('inicio').disabled=activo;}}
-async function recibir(v){v=String(v).trim();if(!/^\d{8,14}$/.test(v)){estado('Se requieren entre 8 y 14 dígitos.');return;}detectado=true;codigo=v;el('resultado').textContent=v;el('manual').value=v;if(navigator.vibrate)navigator.vibrate(150);await detener();enviar();}
-function enviar(){if(!codigo)return;if(nonce&&window.opener){try{window.opener.postMessage({tipo:'AFA_BARCODE',nonce,codigo},'*');estado('Código enviado. Si no vuelve automáticamente, regresá a AFA STOCK.');}catch(e){estado('No se pudo enviar. Copiá el código.');}}else estado('Código leído. Podés copiarlo.');}
-window.addEventListener('message',e=>{if(e.source===window.opener&&e.data?.tipo==='AFA_ACK'&&e.data?.nonce===nonce){estado('Código recibido por AFA STOCK.');window.close();}});
-async function copiar(){if(!codigo)return;try{await navigator.clipboard.writeText(codigo);estado('Código copiado.');}catch(e){el('manual').focus();el('manual').select();estado('Copiá el código seleccionado.');}}
-</script></body></html>
+const el = id => document.getElementById(id);
+const nonce = new URLSearchParams(location.hash.slice(1)).get("n");
+let lector = null;
+let fase = "inactivo";
+let codigo = "";
+let cancelado = false;
+let enviado = false;
+let confirmado = false;
+let temporizador = null;
+
+function estado(texto, error = false) {
+  el("estado").textContent = texto;
+  el("estado").classList.toggle("error", error);
+}
+
+function ocultarRespaldo() {
+  el("reenviar").hidden = true;
+  el("copiar").hidden = true;
+}
+
+function mostrarRespaldo() {
+  el("reenviar").hidden = !(nonce && window.opener);
+  el("copiar").hidden = false;
+}
+
+async function iniciar() {
+  if (["iniciando","activo","deteniendo"].includes(fase)) return;
+  cancelado = false;
+  codigo = "";
+  enviado = false;
+  confirmado = false;
+  clearTimeout(temporizador);
+  ocultarRespaldo();
+  el("resultadoPanel").hidden = true;
+  el("reintentar").hidden = true;
+  el("manualToggle").hidden = false;
+  el("opcionesManual").hidden = true;
+  fase = "iniciando";
+  estado("Abriendo cámara trasera…");
+
+  try {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      throw new Error("La cámara requiere HTTPS y permiso del navegador.");
+    }
+    if (typeof Html5Qrcode === "undefined") {
+      throw new Error("No se pudo cargar el lector. Comprobá tu conexión.");
+    }
+
+    if (!lector) {
+      lector = new Html5Qrcode("reader", {
+        formatsToSupport: [
+          Html5QrcodeSupportedFormats.EAN_13,
+          Html5QrcodeSupportedFormats.EAN_8,
+          Html5QrcodeSupportedFormats.UPC_A,
+          Html5QrcodeSupportedFormats.UPC_E,
+          Html5QrcodeSupportedFormats.CODE_128,
+          Html5QrcodeSupportedFormats.ITF
+        ]
+      });
+    }
+
+    await lector.start(
+      {facingMode:"environment"},
+      {
+        fps:12,
+        qrbox:(ancho,alto)=>({
+          width:Math.max(1,Math.floor(ancho*.85)),
+          height:Math.max(1,Math.floor(alto*.45))
+        })
+      },
+      valor => recibir(valor),
+      () => {}
+    );
+
+    fase = "activo";
+    if (cancelado) {
+      await detener();
+      estado("Cámara cancelada.");
+      el("reintentar").hidden = false;
+    } else if (codigo) {
+      await finalizarLectura();
+    } else {
+      estado("Apuntá la cámara al código de barras del producto.");
+    }
+  } catch (error) {
+    fase = "inactivo";
+    if (cancelado) return;
+    if (codigo) {
+      await finalizarLectura();
+      return;
+    }
+    estado("No se pudo abrir automáticamente. Tocá ABRIR CÁMARA y permití el acceso si te lo solicita.",true);
+    el("reintentar").hidden = false;
+  }
+}
+
+async function detener() {
+  if (fase !== "activo" || !lector) return;
+  fase = "deteniendo";
+  try {
+    await lector.stop();
+    lector.clear();
+  } catch (error) {
+    // El navegador también libera la cámara al cerrar esta página.
+  } finally {
+    fase = "inactivo";
+  }
+}
+
+function recibir(valor) {
+  if (codigo || cancelado) return;
+  const v = String(valor).trim();
+  if (!/^\d{8,14}$/.test(v)) return;
+
+  codigo = v;
+  el("resultado").textContent = v;
+  el("manual").value = v;
+  el("resultadoPanel").hidden = false;
+  el("opcionesManual").hidden = true;
+  el("manualToggle").hidden = true;
+  el("reintentar").hidden = true;
+  estado("Código leído. Volviendo a AFA STOCK…");
+  if (navigator.vibrate) {
+    try { navigator.vibrate(90); } catch (error) {}
+  }
+  // Si se detectó durante la apertura, iniciar() terminará de cerrar la cámara.
+  if (fase !== "iniciando") finalizarLectura();
+}
+
+async function finalizarLectura() {
+  if (!codigo || cancelado || enviado) return;
+  if (fase === "activo") await detener();
+  if (!cancelado) enviar();
+}
+
+function enviar() {
+  if (!codigo || cancelado || confirmado) return;
+  clearTimeout(temporizador);
+  enviado = true;
+  ocultarRespaldo();
+
+  if (nonce && window.opener) {
+    try {
+      window.opener.postMessage({tipo:"AFA_BARCODE",nonce,codigo},"*");
+      estado("Código leído. Volviendo a AFA STOCK…");
+      temporizador = setTimeout(() => {
+        if (confirmado || cancelado) return;
+        estado("Si no regresó automáticamente, reenviá o copiá el código y volvé a AFA STOCK.");
+        mostrarRespaldo();
+      }, 2200);
+      return;
+    } catch (error) {}
+  }
+
+  estado("Código leído correctamente. Podés copiarlo y regresar a AFA STOCK.");
+  mostrarRespaldo();
+}
+
+window.addEventListener("message", event => {
+  if (!nonce || !window.opener || event.source !== window.opener ||
+      event.data?.tipo !== "AFA_ACK" || event.data?.nonce !== nonce ||
+      !codigo || !enviado || cancelado) return;
+  confirmado = true;
+  clearTimeout(temporizador);
+  ocultarRespaldo();
+  estado("Código recibido por AFA STOCK. Regresando…");
+  window.close();
+  // Sólo se verá si el navegador impide cerrar la pestaña.
+  setTimeout(() => estado("Código recibido. Volvé a la pestaña anterior."), 400);
+});
+
+async function cancelar() {
+  cancelado = true;
+  clearTimeout(temporizador);
+  if (fase === "activo") await detener();
+  if (nonce && window.opener) {
+    window.close();
+  }
+  estado("Escáner cancelado. Podés volver a AFA STOCK o abrir la cámara otra vez.");
+  el("reintentar").hidden = fase === "iniciando" || fase === "deteniendo";
+  el("resultadoPanel").hidden = true;
+  el("manualToggle").hidden = false;
+}
+
+async function copiar() {
+  if (!codigo) return;
+  try {
+    await navigator.clipboard.writeText(codigo);
+    estado("Código copiado. Volvé a AFA STOCK.");
+  } catch (error) {
+    el("opcionesManual").hidden = false;
+    el("manual").value = codigo;
+    el("manual").focus();
+    el("manual").select();
+    estado("Copiá el código seleccionado.");
+  }
+}
+
+el("reintentar").addEventListener("click", iniciar);
+el("cancelar").addEventListener("click", cancelar);
+el("reenviar").addEventListener("click", enviar);
+el("copiar").addEventListener("click", copiar);
+el("manualToggle").addEventListener("click", () => {
+  el("opcionesManual").hidden = !el("opcionesManual").hidden;
+  if (!el("opcionesManual").hidden) el("manual").focus();
+});
+el("opcionesManual").addEventListener("submit", event => {
+  event.preventDefault();
+  const v = el("manual").value.trim();
+  if (!/^\d{8,14}$/.test(v)) {
+    estado("Ingresá entre 8 y 14 dígitos.", true);
+    return;
+  }
+  recibir(v);
+});
+
+// INICIO AUTOMÁTICO: no requiere tocar ABRIR CÁMARA.
+// El botón queda oculto salvo que el navegador rechace la apertura.
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", iniciar, {once:true});
+} else {
+  iniciar();
+}
+</script>
+</body>
+</html>
